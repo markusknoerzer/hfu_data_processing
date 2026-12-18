@@ -5,7 +5,7 @@ import matplotlib.pyplot as plt
 from pprint import pprint
 
 
-# Class for importing whole data sets as CSV files from a specified directory
+# Class for importing whole datasets as CSV files from a specified directory
 class ImportDataSet:
     def __init__(self, data_dir='data'):
         self.data_dir = data_dir

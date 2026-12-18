@@ -1,5 +1,7 @@
 # Project-specific files and directories to ignore
 data/
+reports/
+start_notebook.bat
 
 # Byte-compiled / optimized / DLL files
 __pycache__/
