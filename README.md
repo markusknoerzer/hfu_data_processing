@@ -21,11 +21,75 @@ required.
 
 - [01_Generate_synthetic_data.ipynb](notebooks/01_Generate_synthetic_data.ipynb):
   generate example measurements.
-- [02_Import_and_process_data.ipynb](notebooks/02_Import_and_process_data.ipynb):
-  import, process, and visualize measurements.
+- [02_Simple_Import_and_Plot.ipynb](notebooks/02_Simple_Import_and_Plot.ipynb):
+  import and plot a single measurement.
+- [03_Analyse_one_data_point.ipynb](notebooks/03_Analyse_one_data_point.ipynb):
+  process and inspect one measurement.
+- [04_Import_all_data_and_plot.ipynb](notebooks/04_Import_all_data_and_plot.ipynb):
+  import, process, and compare a complete dataset.
 
-Put input files in a `data/` folder in the project root and adjust the notebook's
-input path as needed.
+Put input files in `data/` at the project root. Relative paths are resolved from
+the notebook kernel's working directory. In a Python cell, check the location
+with:
+
+```python
+from pathlib import Path
+
+print(Path.cwd())
+print(Path("data").resolve())
+```
+
+### Reload changed code and data
+
+Jupyter keeps imported modules and variables in memory. To reload edits from
+Python modules automatically, run this in the first notebook cell:
+
+```python
+%load_ext autoreload
+%autoreload 2
+```
+
+This reloads edited Python modules, but it does not recreate existing dataset
+objects. After replacing CSV files, rerun the import cell to read them again:
+
+```python
+from data_processing import ImportDataSet, ProcessDataSet
+
+importer = ImportDataSet(data_dir="data/")
+processor = ProcessDataSet(importer.input_data_set)
+```
+
+Alternatively, use **Restart Kernel** followed by **Run All**. Clearing cell
+output alone does not clear Python's in-memory data.
+
+## Numeric parameter types
+
+Type annotations document intent but do not convert values at runtime. Use
+`float(...)` for continuous values and `int(...)` for counts and integer
+settings:
+
+```python
+concentration = float(concentration)
+sample_rate = int(sample_rate)
+replicates = int(replicates)
+```
+
+For NumPy arrays, specify `dtype` directly:
+
+```python
+float_values = np.asarray(values, dtype=float)
+integer_values = np.asarray(values, dtype=int)
+```
+
+Converting a non-integer float with `int(...)` truncates its decimal part.
+Validate integer input first when truncation is not desired:
+
+```python
+numeric_value = float(value)
+if not numeric_value.is_integer():
+    raise ValueError("value must be an integer")
+integer_value = int(numeric_value)
+```
 
 ## Generate a measurement report
 
