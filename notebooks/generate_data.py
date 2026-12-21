@@ -4,15 +4,21 @@ import matplotlib.pyplot as plt
 
 
 class GenerateData:
-    def __init__(self, y_start, y_peak, y_end, sample_rate=10, noise_level=0.05, y_error=0.1):
+    def __init__(self, y_start, y_peak, y_end, sample_rate=10, noise_level=0.05, y_error=0.1, noise_mode='gaussian'):
         self.y_start = y_start
         self.y_peak = y_peak
         self.y_end = y_end
         self.sample_rate = sample_rate
         self.noise_level = noise_level
         self.y_error = y_error
+        self.noise_mode = noise_mode
 
     def generate_clean_curve(self):
+        # Add measurement error three data points
+        self.y_start += self.y_error * np.random.randn()
+        self.y_peak += self.y_error * np.random.randn()
+        self.y_end += self.y_error * np.random.randn()
+
         # Generate the clean curve with three segments: start, peak, and end
         # Segment 1: Stable start segment with value y_start
         x1 = np.linspace(0, 1, 1*self.sample_rate, endpoint=False)
@@ -38,9 +44,22 @@ class GenerateData:
         # Ensure the clean curve is available before adding noise
         if not hasattr(self, 'x') or not hasattr(self, 'y_clean'):
             self.generate_clean_curve()
-      
+
         # Add random noise to the curve
-        self.y_noisy = self.y_clean + self.noise_level * np.random.randn(len(self.y_clean))
+        # This simulates additional random noise on top of the measurement error
+        if self.noise_mode == 'gaussian':
+            self.y_noisy = self.y_clean + self.noise_level * np.random.normal(size=len(self.y_clean))
+        elif self.noise_mode == 'normal':
+            self.y_noisy = self.y_clean + self.noise_level * np.random.standard_normal(size=len(self.y_clean))
+        elif self.noise_mode == 'uniform':
+            self.y_noisy = self.y_clean + self.noise_level * np.random.uniform(low=-1.0, high=1.0, size=len(self.y_clean))
+        elif self.noise_mode == '50_Hz':
+            t = np.arange(len(self.y_clean)) / self.sample_rate
+            self.y_noisy = np.add(self.y_clean, self.noise_level * np.sin(2 * np.pi * 50 * t))
+        elif self.noise_mode == 'none':
+            self.y_noisy = self.y_clean.copy()
+        else:
+            raise ValueError(f"Unsupported noise mode: {self.noise_mode}")
         
         # Return the noisy curve
         return self.x, self.y_noisy
@@ -81,40 +100,36 @@ class GenerateData:
             'sample_rate': self.sample_rate
         }
 
-    def export_csv(self, concentration=None, replicate=1):
+    def export_csv(self, concentration: float = 0.0, replicate: int = 1):
         # Ensure the data is available
         if not hasattr(self, 'x') or not hasattr(self, 'y_clean'):
             self.generate_clean_curve()
         if not hasattr(self, 'y_noisy'):
             self.generate_noisy_curve()
 
-        # Export filename
-        if concentration is not None:
-            concentration_str = f"c{concentration:.2f}"
-        else:
-            concentration_str = "data"
-
-        parameters_str = f"sr{self.sample_rate:d}_ys{self.y_start:.2f}_yp{self.y_peak:.2f}_ye{self.y_end:.2f}_nl{self.noise_level:.2f}_ye{self.y_error:.2f}_"
-        # filename = f"{concentration_str}_r{replicate:d}_{parameters_str}.csv"
-        filename = f"{concentration_str}_r{replicate:d}.csv"
+        # Construct the filename based on concentration and replicate
+        filename = f"c{concentration:.2f}_r{replicate:d}.csv"
         export_path = os.path.join(os.getcwd(), "data", filename)
 
         # Export the data to a CSV file
         # Ensure the export directory exists
         os.makedirs(os.path.dirname(export_path), exist_ok=True)
 
+        # Stack the x and y_noisy arrays column-wise for CSV export
+        # Add parameter information as comments in the CSV file
         data = np.column_stack((self.x, self.y_noisy))
         np.savetxt(export_path, data, fmt="%.3f", delimiter=",", header="Time [s], Signal [a.u.]", 
-                   comments="concentration,{:.2f}\nreplicate,{:d}\nsample_rate,{:d}\ny_start,{:.2f}\ny_peak,{:.2f}\ny_end,{:.2f}\nnoise_level,{:.2f}\ny_error,{:.2f}\n\n".format(concentration, replicate, self.sample_rate, self.y_start, self.y_peak, self.y_end, self.noise_level, self.y_error))
+                   comments=f"concentration,{concentration:.2f}\nreplicate,{replicate:d}\nsample_rate,{self.sample_rate:d}\ny_start,{self.y_start:.2f}\ny_peak,{self.y_peak:.2f}\ny_end,{self.y_end:.2f}\nnoise_level,{self.noise_level:.3f}\ny_error,{self.y_error:.3f}\n\n")
 
 
 class GenerateDataSet:
-    def __init__(self, n_samples=11, replicates=3, sample_rate=10, noise_level=0.05, y_error=0.1):
+    def __init__(self, n_samples=11, replicates=3, sample_rate=10, noise_level=0.05, y_error=0.01, noise_mode='gaussian'):
         self.n_samples = n_samples
         self.replicates = replicates
         self.sample_rate = sample_rate
         self.noise_level = noise_level
         self.y_error = y_error
+        self.noise_mode = noise_mode
         self.y_start = 0.5
         self.y_peak = self.y_start + 9
 
@@ -139,9 +154,13 @@ class GenerateDataSet:
         # Plot the concentration curve
         x, y = self.concentration_curve
         plt.plot(x, y)
+        plt.title("Concentration Curve")
+        plt.xlabel("Concentration")
+        plt.ylabel("Signal difference [a.u.]")
+        plt.grid(True)
         plt.show()
 
-    def generate_data_points(self):
+    def generate_and_export_data_points(self):
         # Generate data points for each concentration and replicate
         for x, y in zip(*self.concentration_curve):
             for r in range(self.replicates):
@@ -153,9 +172,12 @@ class GenerateDataSet:
                     y_end=y_end,
                     sample_rate=self.sample_rate,
                     noise_level=self.noise_level,
-                    y_error=self.y_error
+                    y_error=self.y_error,
+                    noise_mode=self.noise_mode
                 )
+                # Plot the generated curves for each data point
                 # data_point.plot_curves()
+
                 # Export the generated data point to a CSV file
                 data_point.export_csv(concentration=x, replicate=r+1) # Add 1 for human-readable replicate numbering (starting from 1 instead of 0)
 
@@ -163,10 +185,10 @@ class GenerateDataSet:
 
 # Entry point for the script to plot the curves
 if __name__ == "__main__":
-    # data_generator = GenerateData(y_start=0.1, y_peak=1.0, y_end=0.2, sample_rate=10, noise_level=0.05, y_error=0.1)
+    # data_generator = GenerateData(y_start=0.1, y_peak=1.0, y_end=0.2, sample_rate=200, noise_level=0.1, y_error=0.2, noise_mode='50_Hz')
     # data_generator.plot_curves()
     # data_generator.export_csv()
 
-    data_set_generator = GenerateDataSet(n_samples=5, replicates=3, sample_rate=10, noise_level=0.5, y_error=1)
+    data_set_generator = GenerateDataSet(n_samples=5, replicates=3, sample_rate=10, noise_level=0.5, y_error=0.2, noise_mode='gaussian')
     data_set_generator.plot_concentration_curve()
-    data_set_generator.generate_data_points()
+    data_set_generator.generate_and_export_data_points()
