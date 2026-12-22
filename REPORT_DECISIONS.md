@@ -35,5 +35,11 @@ Confirmed with the user on 2026-12-18.
   selected input directory. If missing, issue a warning, note its absence in
   the PDF, and omit comparison. An invalid present reference stops generation.
 - PDF backend: Matplotlib `PdfPages`; no new runtime dependency or GUI required.
+- Page format: every PDF page is exact A4 (210 x 297 mm) portrait.
+- The processed-measurements and reference-comparison plots are landscape
+  figures rotated 90 degrees counterclockwise within portrait pages so their
+  text reads from the right edge; page numbers remain upright.
+- Render those two plots at 600 DPI. Use image interpolation `none` when
+  embedding the rotated plots so the PDF backend does not downsample them.
 - Default paths are anchored to the repository, independent of the working
   directory. Explicit relative paths are resolved from the working directory.

@@ -6,6 +6,9 @@ import unittest
 from unittest.mock import DEFAULT, patch
 
 from matplotlib.backends.backend_pdf import PdfPages
+from matplotlib.figure import Figure
+from matplotlib.patches import Rectangle
+import numpy as np
 
 from notebooks.generate_report import MeasurementReport
 
@@ -44,32 +47,61 @@ class MeasurementReportTests(unittest.TestCase):
     def report(self):
         return MeasurementReport(self.data_dir, self.output)
 
+    def test_rotated_plot_orientation_is_readable_from_the_right(self):
+        landscape = Figure(figsize=(2, 1), dpi=20)
+        axes = landscape.add_axes((0, 0, 1, 1))
+        axes.set(xlim=(0, 1), ylim=(0, 1))
+        axes.set_axis_off()
+        axes.add_patch(Rectangle((0, 0.75), 0.25, 0.25, color="red"))
+
+        page = self.report()._rotate_plot_to_portrait(landscape)
+        image = page.axes[0].images[0].get_array()
+        red_pixels = np.argwhere(
+            (image[:, :, 0] > 200) & (image[:, :, 1] < 100) & (image[:, :, 2] < 100)
+        )
+
+        self.assertGreater(red_pixels[:, 0].mean(), image.shape[0] / 2)
+        self.assertLess(red_pixels[:, 1].mean(), image.shape[1] / 2)
+
     def test_combined_pdf_contains_selected_sections_and_correct_results(self):
         self.output = self.root / "new" / "nested" / "reports" / "report.pdf"
         self.assertFalse(self.output.parent.exists())
         report = self.report()
-        titles = []
         text = []
+        page_sizes = []
         save_page = report._save_page
 
         def capture_page(pdf, figure):
             text.extend(item.get_text() for item in figure.texts)
-            titles.extend(axes.get_title() for axes in figure.axes)
+            page_sizes.append(tuple(figure.get_size_inches()))
+            if any(axes.images for axes in figure.axes):
+                image_pages.append(figure.axes[0].images[0].get_array().shape)
             save_page(pdf, figure)
 
+        image_pages = []
         with patch.object(report, "_save_page", side_effect=capture_page):
             self.assertEqual(report.generate(), self.output.resolve())
         document = self.output.read_bytes()
         self.assertTrue(document.startswith(b"%PDF-"))
         self.assertTrue(document.rstrip().endswith(b"%%EOF"))
         self.assertEqual(len(re.findall(rb"/Type /Page\b", document)), 7)
+        embedded_images = [
+            (int(width), int(height))
+            for width, height in re.findall(
+                rb"/Subtype\s*/Image\s*/Width\s+(\d+)\s*/Height\s+(\d+)", document,
+            )
+        ]
+        self.assertEqual(len(embedded_images), 2)
+        self.assertTrue(all(width >= 4900 and height >= 7000 for width, height in embedded_images))
         self.assertEqual(report.page_count, 7)
         self.assertIn("Results by concentration", text)
         self.assertIn("Per-replicate extraction (signals in [a.u.])", text)
-        self.assertIn("Processed measurements", titles)
-        self.assertIn("Reference comparison", titles)
+        self.assertEqual(len(image_pages), 2)
+        self.assertTrue(all(height > width for height, width, _ in image_pages))
+        self.assertTrue(all(height >= 7000 and width >= 4900 for height, width, _ in image_pages))
         self.assertIn("Raw measurements: concentration 25 [a.u.]", text)
         self.assertTrue(any("Start: mean over [0.5, 1.0)" in item for item in text))
+        self.assertTrue(all(size == (210 / 25.4, 297 / 25.4) for size in page_sizes))
         for concentration in (0, 25):
             self.assertAlmostEqual(report.processor.output_data_set[concentration]["value"], concentration + 1.5)
             self.assertAlmostEqual(report.processor.output_data_set[concentration]["std"], 0.5)

@@ -9,7 +9,9 @@ import tempfile
 import warnings
 
 from matplotlib.backends.backend_pdf import PdfPages
+from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
+from matplotlib.transforms import Bbox
 import numpy as np
 import pandas as pd
 
@@ -20,6 +22,8 @@ else:
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+A4_FIGSIZE = (210 / 25.4, 297 / 25.4)
+A4_LANDSCAPE_FIGSIZE = (A4_FIGSIZE[1], A4_FIGSIZE[0])
 
 
 @dataclass(frozen=True)
@@ -148,8 +152,19 @@ class MeasurementReport:
         pdf.savefig(figure)
         figure.clear()
 
+    def _rotate_plot_to_portrait(self, figure: Figure) -> Figure:
+        canvas = FigureCanvasAgg(figure)
+        canvas.draw()
+        rotated_image = np.rot90(np.asarray(canvas.buffer_rgba()), k=1)
+
+        page = Figure(figsize=A4_FIGSIZE)
+        axes = page.add_axes((0.05, 0.06, 0.90, 0.90))
+        axes.imshow(rotated_image, interpolation="none")
+        axes.set_axis_off()
+        return page
+
     def add_summary(self, pdf: PdfPages) -> None:
-        figure = Figure(figsize=(8.27, 11.69))
+        figure = Figure(figsize=A4_FIGSIZE)
         figure.text(0.08, 0.92, self.title, fontsize=24, weight="bold")
         rates = sorted({result.sample_rate for result in self.results})
         lines = [
@@ -181,14 +196,16 @@ class MeasurementReport:
     ) -> None:
         rows_per_page = 22
         for offset in range(0, len(rows), rows_per_page):
-            figure = Figure(figsize=(8.27, 11.69))
+            figure = Figure(figsize=A4_FIGSIZE)
             figure.suptitle(title, fontsize=17, y=0.94)
             axes = figure.add_axes((0.05, 0.10, 0.90, 0.78))
             axes.set_axis_off()
             chunk = rows[offset:offset + rows_per_page]
             table = axes.table(
                 cellText=chunk, colLabels=columns, cellLoc="center",
-                bbox=(0, 1 - (len(chunk) + 1) / 24, 1, (len(chunk) + 1) / 24),
+                bbox=Bbox.from_bounds(
+                    0, 1 - (len(chunk) + 1) / 24, 1, (len(chunk) + 1) / 24,
+                ),
             )
             table.auto_set_font_size(False)
             table.set_fontsize(9)
@@ -212,7 +229,7 @@ class MeasurementReport:
         )
 
     def add_signal_plot(self, pdf: PdfPages, compare_reference: bool = False) -> None:
-        figure = Figure(figsize=(8.27, 11.69))
+        figure = Figure(figsize=A4_LANDSCAPE_FIGSIZE, dpi=600)
         axes = figure.add_subplot(111)
         concentrations = sorted(self.processor.output_data_set)
         values = [self.processor.output_data_set[c]["value"] for c in concentrations]
@@ -235,13 +252,13 @@ class MeasurementReport:
         axes.grid(True, alpha=0.3)
         axes.legend()
         figure.subplots_adjust(left=0.13, right=0.94, bottom=0.14, top=0.88)
-        self._save_page(pdf, figure)
+        self._save_page(pdf, self._rotate_plot_to_portrait(figure))
 
     def add_raw_plots(self, pdf: PdfPages) -> None:
         for concentration, replicates in sorted(self.input_data_set.items()):
             items = sorted(replicates.items())
             for offset in range(0, len(items), 3):
-                figure = Figure(figsize=(8.27, 11.69))
+                figure = Figure(figsize=A4_FIGSIZE)
                 figure.suptitle(f"Raw measurements: concentration {concentration:g} [a.u.]", y=0.96)
                 chunk = items[offset:offset + 3]
                 for index, (replicate, data) in enumerate(chunk, start=1):
